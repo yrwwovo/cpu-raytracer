@@ -1,0 +1,12 @@
+{
+  "name": "term-raytracer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "计算机图形学 Term Project：CPU 光线追踪器（原生 ES Module，零构建）",
+  "scripts": {
+    "start": "node tools/serve.mjs 8000",
+    "test": "node tools/test.mjs",
+    "render": "node tools/render.mjs"
+  }
+}

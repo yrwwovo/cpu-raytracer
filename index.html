@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CPU 光线追踪器 · 图形学 Term Project</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1220'/%3E%3Ccircle cx='13' cy='17' r='6.5' fill='%234fa3ff'/%3E%3Ccircle cx='21' cy='17' r='6.5' fill='%23ff8a4f' fill-opacity='.75'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <!-- ================= 左侧：控制 ================= -->
+      <aside class="panel left">
+        <div class="brand">
+          <h1>CPU <span>光线追踪</span>器</h1>
+          <p>纯 JavaScript 实现 · 无任何图形库</p>
+        </div>
+
+        <section class="group">
+          <h2>渲染质量</h2>
+          <div class="field">
+            <label for="quality">预设</label>
+            <select id="quality">
+              <option value="preview">预览 · 320×180 / 1 spp</option>
+              <option value="draft" selected>草稿 · 960×540 / 4 spp</option>
+              <option value="final">成片 · 1280×720 / 16 spp</option>
+              <option value="poster">海报 · 1280×720 / 32 spp</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mirror">镜像场（每像素采样数翻倍）</label>
+            <select id="mirror">
+              <option value="1" selected>关闭</option>
+              <option value="2">2 场</option>
+              <option value="4">4 场</option>
+              <option value="8">8 场</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="depth">递归深度（反射 / 折射）</label>
+            <div class="row">
+              <input id="depth" type="range" min="0" max="5" step="1" value="5" />
+              <output id="depthOut">5</output>
+            </div>
+          </div>
+          <div class="field">
+            <div class="row">
+              <button class="primary" id="render">开始渲染</button>
+              <button class="danger" id="cancel">取消</button>
+            </div>
+          </div>
+          <div class="progress">
+            <div class="bar"><i id="bar"></i></div>
+            <div class="line">
+              <span id="progressText">就绪</span>
+              <b id="progressPct">0%</b>
+            </div>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>相机与曝光</h2>
+          <div class="field">
+            <label for="exposure">曝光</label>
+            <div class="row">
+              <input id="exposure" type="range" min="0" max="2.4" step="0.05" value="1" />
+              <output id="exposureOut">1.00</output>
+            </div>
+          </div>
+          <div class="field">
+            <label for="fov">视野（竖向 FOV）</label>
+            <div class="row">
+              <input id="fov" type="range" min="24" max="70" step="1" value="40" />
+              <output id="fovOut">40°</output>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="small" id="resetCamera">重置视角</button>
+            <button class="small" id="savePng">保存 PNG</button>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>交互提示</h2>
+          <div class="tips">
+            <p><b>拖拽</b> 旋转 · <b>滚轮</b> 缩放</p>
+            <p><b>Tab</b> 隐藏面板（演示用）</p>
+            <p><b>P</b> 保存当前画面</p>
+            <p><b>1–6</b> 切换光照累加档位</p>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>场景物体</h2>
+          <div class="objects" id="objects"></div>
+        </section>
+      </aside>
+
+      <!-- ================= 中间：画布 ================= -->
+      <section class="stage">
+        <div class="frame" id="frame">
+          <canvas id="view" width="960" height="540"></canvas>
+          <div class="overlay">
+            <div class="top">
+              <span class="badge" id="sceneBadge">场景加载中…</span>
+              <span class="badge accent" id="modeBadge">预览</span>
+            </div>
+            <div class="bottom">
+              <span class="hint">拖拽旋转 · 滚轮缩放 · <kbd>Tab</kbd> 演示模式</span>
+              <span class="spp" id="sppBadge">0 spp</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 右侧：分析 ================= -->
+      <aside class="panel right">
+        <section class="group">
+          <h2>光照分解（按顺序累加）</h2>
+          <div class="decomp" id="decomp"></div>
+          <div class="btn-row" style="margin-top: 8px">
+            <button class="small" id="playAll">逐档演示</button>
+            <button class="small" id="stopPlay">停止</button>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>渲染统计</h2>
+          <dl class="kv">
+            <dt>帧耗时</dt><dd id="statFrame">—</dd>
+            <dt>已采样</dt><dd id="statSpp">0 / 0</dd>
+            <dt>渲染分辨率</dt><dd id="statRes">—</dd>
+            <dt>BVH 节点 / 叶子</dt><dd id="statBvh">—</dd>
+            <dt>BVH 深度</dt><dd id="statDepth">—</dd>
+            <dt>图元（球 + 三角）</dt><dd id="statPrims">—</dd>
+            <dt>采样速度</dt><dd id="statSpeed">—</dd>
+            <dt>剩余时间</dt><dd id="statEta">—</dd>
+            <dt>并行线程</dt><dd id="statThreads">—</dd>
+          </dl>
+        </section>
+
+        <section class="group">
+          <h2>导出</h2>
+          <div class="btn-row">
+            <button class="small" id="exportPng">导出 1280×720</button>
+            <button class="small" id="exportSequence">各档截图</button>
+          </div>
+          <p class="tips" style="margin-top: 8px">
+            演示时先用「逐档演示」按 1→6 累加光照，再切到成片批量采样，最后导出高清图。
+          </p>
+        </section>
+      </aside>
+    </main>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

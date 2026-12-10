@@ -1,0 +1,10 @@
+# 临时脚本与调试产物
+tmp/
+
+# 依赖（本项目零依赖，留作占位）
+node_modules/
+
+# 系统/编辑器杂项
+.DS_Store
+Thumbs.db
+*.log
