@@ -1,5 +1,7 @@
 # CPU 光线追踪器 · 图形学 Term Project
 
+**在线演示：<https://yrwwovo.github.io/cpu-raytracer/>** · 仓库：<https://github.com/yrwwovo/cpu-raytracer>
+
 一个**不依赖任何图形库**的 CPU 光线追踪渲染器：原生 ES Module 写成，浏览器里零构建直接跑，同时能在 Node 里离线出图、跑自动化测试。
 
 > 选题：类别 A · CPU 光线追踪渲染器（软渲染）
