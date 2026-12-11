@@ -1,13 +1,14 @@
-// 离线渲染：不依赖浏览器，用 node:zlib 手写 PNG，把渲染管线跑通并出图。
+﻿// 离线渲染：不依赖浏览器，用 node:zlib 手写 PNG，把渲染管线跑通并出图。
 // 用途一：验证渲染与 DOM 解耦；用途二：调参时快速出小图；用途三：当测试夹具。
 
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
-import { createScene, sceneStats } from '../src/scene.js';
+import { createScene, sceneStats, rebuildScene } from '../src/scene.js';
 import { createCamera } from '../src/camera.js';
+import { buildMesh, parseOBJ } from '../src/obj.js';
 import { renderTile } from '../src/tile.js';
 import { tonemapRGB } from '../src/tonemap.js';
 import { ALL_FLAGS, flagsForLevel } from '../src/presets.js';
@@ -19,13 +20,14 @@ function parseArgs(argv) {
     if (!token.startsWith('--')) continue;
     const body = token.slice(2);
     const eq = body.indexOf('=');
+    const asText = (key) => key === 'out' || key === 'obj';
     if (eq >= 0) {
       const key = body.slice(0, eq);
       const raw = body.slice(eq + 1);
-      args[key] = key === 'out' ? raw : Number(raw);
+      args[key] = asText(key) ? raw : Number(raw);
     } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
       const raw = argv[++i];
-      args[body] = body === 'out' ? raw : Number(raw);
+      args[body] = asText(body) ? raw : Number(raw);
     } else {
       args[body] = true;
     }
@@ -96,6 +98,18 @@ export function main(argv = process.argv.slice(2)) {
   if (args.reflect !== undefined) flags.reflectScale = args.reflect;
 
   const scene = createScene();
+  // 可选：把 OBJ 网格加进场景（与界面里勾选"茶壶模型"等价）
+  if (args.obj) {
+    const text = readFileSync(String(args.obj), 'utf8');
+    const { object } = buildMesh(parseOBJ(text), {
+      name: '茶壶（OBJ）',
+      material: 5,
+      center: [-2.8, 0, -1.0],
+      size: 0.95,
+    });
+    scene.objects.push(object);
+    rebuildScene(scene);
+  }
   const camera = createCamera(scene.camera);
   if (args.yaw !== undefined) camera.yaw = args.yaw;
   if (args.pitch !== undefined) camera.pitch = args.pitch;

@@ -115,6 +115,16 @@ export function createScene() {
       transmission: 0,
       ior: 1,
     },
+    {
+      name: '青瓷（OBJ 茶壶）',
+      type: 'solid',
+      albedo: [0.2, 0.55, 0.5],
+      specular: 0.9,
+      shininess: 220,
+      reflectivity: 0.1,
+      transmission: 0,
+      ior: 1,
+    },
   ];
 
   const objects = [
@@ -125,39 +135,12 @@ export function createScene() {
     { name: '金属块', type: 'box', center: [2.15, 0.45, 0.55], half: [0.45, 0.45, 0.45], yaw: 0.45, material: 4 },
   ];
 
-  const prims = [];
-  const planes = [];
-
-  objects.forEach((object, index) => {
-    if (object.type === 'plane') {
-      planes.push({
-        kind: 2,
-        point: object.point,
-        normal: object.normal,
-        material: object.material,
-        object: index,
-      });
-    } else if (object.type === 'sphere') {
-      prims.push({
-        kind: 0,
-        center: object.center,
-        radius: object.radius,
-        material: object.material,
-        object: index,
-      });
-    } else if (object.type === 'box') {
-      for (const tri of boxTriangles(object)) {
-        prims.push({ kind: 1, ...tri, material: object.material, object: index });
-      }
-    }
-  });
-
-  return {
+  const scene = {
     materials,
     objects,
-    prims,
-    planes,
-    bvh: buildBVH(prims),
+    prims: [],
+    planes: [],
+    bvh: null,
     lights: [
       {
         type: 'point',
@@ -203,6 +186,51 @@ export function createScene() {
       fovY: 40,
     },
   };
+
+  rebuildScene(scene);
+  return scene;
+}
+
+/**
+ * 由 objects 重新生成图元、平面与 BVH。增删物体（例如运行时加载 OBJ 网格）后调用。
+ * 图元的 object 字段始终指向 objects 的下标，删除物体后也不会错位。
+ */
+export function rebuildScene(scene) {
+  const prims = [];
+  const planes = [];
+
+  scene.objects.forEach((object, index) => {
+    if (object.type === 'plane') {
+      planes.push({
+        kind: 2,
+        point: object.point,
+        normal: object.normal,
+        material: object.material,
+        object: index,
+      });
+    } else if (object.type === 'sphere') {
+      prims.push({
+        kind: 0,
+        center: object.center,
+        radius: object.radius,
+        material: object.material,
+        object: index,
+      });
+    } else if (object.type === 'box') {
+      for (const tri of boxTriangles(object)) {
+        prims.push({ kind: 1, ...tri, material: object.material, object: index });
+      }
+    } else if (object.type === 'mesh') {
+      for (const tri of object.tris) {
+        prims.push({ kind: 1, ...tri, material: object.material, object: index });
+      }
+    }
+  });
+
+  scene.prims = prims;
+  scene.planes = planes;
+  scene.bvh = buildBVH(prims);
+  return scene;
 }
 
 /** 选中物体对应的材质对象（棋盘地面返回 null）。 */

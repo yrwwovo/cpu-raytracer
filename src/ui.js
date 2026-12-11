@@ -1,4 +1,4 @@
-// UI 层：负责 DOM、交互和渲染调度。渲染本身一行都不在这里写，
+﻿// UI 层：负责 DOM、交互和渲染调度。渲染本身一行都不在这里写，
 // 这样"改界面"和"改算法"永远不会互相牵制。
 
 import {
@@ -7,7 +7,8 @@ import {
   dollyCamera,
 } from './camera.js';
 import { LEVELS, flagsForLevel, ALL_FLAGS } from './presets.js';
-import { sceneStats, materialAlbedo } from './scene.js';
+import { sceneStats, materialAlbedo, rebuildScene } from './scene.js';
+import { buildMesh, parseOBJ } from './obj.js';
 import { bvhStats } from './bvh.js';
 
 /** 三档常用分辨率：预览边拖边看，草稿日常调参数，成片用来截图。 */
@@ -55,6 +56,7 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
     fovOut: byId('fovOut'),
     resetCamera: byId('resetCamera'),
     savePng: byId('savePng'),
+    teapot: byId('teapot'),
     objects: byId('objects'),
     decomp: byId('decomp'),
     playAll: byId('playAll'),
@@ -76,8 +78,11 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
   };
 
   let camera = initialCamera;
-  const stats = sceneStats(scene);
-  const bvh = bvhStats(scene.bvh) || { nodes: 0, leaves: 0, depth: 0 };
+  const sceneInfo = () => {
+    const stats = sceneStats(scene);
+    const bvh = bvhStats(scene.bvh) || { nodes: 0, leaves: 0, depth: 0 };
+    return { stats, bvh };
+  };
 
   const state = {
     quality: 'draft',
@@ -119,14 +124,22 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
           ? `r ${object.radius}`
           : object.type === 'box'
             ? '12 三角'
-            : '无限平面';
+            : object.type === 'mesh'
+              ? `${object.tris.length} 三角`
+              : '无限平面';
       row.innerHTML = `<i class="dot" style="background:${swatch(albedo)}"></i>
         <span>${object.name}</span><span class="meta">${meta}</span>`;
       row.addEventListener('click', () => {
-        if (object.type === 'sphere') camera.target = [...object.center];
-        else if (object.type === 'box') camera.target = [...object.center];
-        else camera.target = [0, 0.4, 0];
-        camera.distance = object.type === 'plane' ? 6 : Math.max(2.2, object.radius ?? 1);
+        if (object.type === 'sphere' || object.type === 'box') camera.target = [...object.center];
+        else if (object.type === 'mesh') {
+          camera.target = [object.center[0], Math.max(0.4, object.radius * 0.6), object.center[2]];
+        } else camera.target = [0, 0.4, 0];
+        camera.distance =
+          object.type === 'plane'
+            ? 6
+            : object.type === 'mesh'
+              ? Math.max(2.0, object.radius * 3.2)
+              : Math.max(2.2, object.radius ?? 1);
         requestPreview();
       });
       frag.appendChild(row);
@@ -163,8 +176,56 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
     dom.decomp.replaceChildren(frag);
   }
 
-  function effectiveFlags() {
-    let flags;
+  /* ----------------------------- OBJ 模型 ----------------------------- */
+  // 运行时加载 models/teapot.obj：解析成三角形图元，作为一个普通物体塞进场景，
+  // 之后走同一条求交/BVH/着色路径——"加载模型"与"渲染"没有任何特殊分支。
+  const TEAPOT_NAME = '茶壶（OBJ）';
+  let teapotLoading = false;
+
+  async function loadTeapot() {
+    if (scene.objects.some((object) => object.type === 'mesh')) return;
+    teapotLoading = true;
+    dom.progressText.textContent = '加载模型…';
+    try {
+      const response = await fetch('./models/teapot.obj');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const parsed = parseOBJ(await response.text());
+      const { object } = buildMesh(parsed, {
+        name: TEAPOT_NAME,
+        material: 5,
+        center: [-2.8, 0, -1.0],
+        size: 0.95,
+      });
+      scene.objects.push(object);
+      rebuildScene(scene);
+      // 模型放在场景边缘，加载后顺手把相机对准它，演示时一眼能看到
+      camera.target = [object.center[0], 0.5, object.center[2]];
+      camera.distance = 2.0;
+      refreshSceneInfo();
+      buildObjects();
+    } finally {
+      teapotLoading = false;
+    }
+  }
+
+  function unloadTeapot() {
+    const before = scene.objects.length;
+    scene.objects = scene.objects.filter((object) => object.type !== 'mesh');
+    if (scene.objects.length === before) return;
+    rebuildScene(scene);
+    refreshSceneInfo();
+    buildObjects();
+  }
+
+  function refreshSceneInfo() {
+    const { stats, bvh } = sceneInfo();
+    dom.sceneBadge.textContent = `${stats.objects} 物体 · ${stats.spheres} 球 · ${stats.triangles} 三角`;
+    dom.statBvh.textContent = `${bvh.nodes} / ${bvh.leaves}`;
+    dom.statDepth.textContent = String(bvh.depth);
+    dom.statPrims.textContent = `${stats.spheres} + ${stats.triangles}`;
+  }
+
+  function effectiveFlags() {    let flags;
     if (state.live.size === 0) {
       flags = { ...flagsForLevel(state.level) };
     } else {
@@ -517,6 +578,24 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
     dom.progressPct.textContent = '—';
   });
 
+  // 茶壶：勾选时异步拉取 OBJ，取消时从场景里移除并重建 BVH。
+  dom.teapot.addEventListener('change', async () => {
+    if (teapotLoading) return;
+    dom.teapot.disabled = true;
+    try {
+      if (dom.teapot.checked) await loadTeapot();
+      else unloadTeapot();
+      dom.progressText.textContent = '就绪';
+      render({ quality: state.quality });
+    } catch (error) {
+      dom.teapot.checked = false;
+      dom.progressText.textContent = '模型加载失败';
+      console.error('[rt] 加载 OBJ 失败', error);
+    } finally {
+      dom.teapot.disabled = false;
+    }
+  });
+
   dom.exposure.addEventListener('input', () => {
     state.exposure = Number(dom.exposure.value);
     dom.exposureOut.textContent = state.exposure.toFixed(2);
@@ -555,10 +634,7 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
   dom.stopPlay.addEventListener('click', stopPlay);
 
   /* ----------------------------- 初始化 ----------------------------- */
-  dom.sceneBadge.textContent = `${stats.objects} 物体 · ${stats.spheres} 球 · ${stats.triangles} 三角`;
-  dom.statBvh.textContent = `${bvh.nodes} / ${bvh.leaves}`;
-  dom.statDepth.textContent = String(bvh.depth);
-  dom.statPrims.textContent = `${stats.spheres} + ${stats.triangles}`;
+  refreshSceneInfo();
   dom.fov.value = String(camera.fovY);
   dom.fovOut.textContent = `${camera.fovY}°`;
 
