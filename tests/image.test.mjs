@@ -9,14 +9,14 @@ import { flagsForLevel } from '../src/presets.js';
 const W = 48;
 const H = 27;
 
-function render(level, { spp = 1, seed = 11, width = W, height = H, maxDepth = 5 } = {}) {
+function render(level, { spp = 1, seed = 11, width = W, height = H, maxDepth = 5, extraFlags = {} } = {}) {
   const scene = createScene();
   const camera = createCamera(scene.camera);
   const cfg = {
     width,
     height,
     spp,
-    flags: flagsForLevel(level),
+    flags: { ...flagsForLevel(level), ...extraFlags },
     maxDepth,
     seed,
   };
@@ -82,7 +82,6 @@ test('递归深度 0 与 5 的画面必须不同（反射/折射在起作用）'
   const shallow = render(6, { spp: 1, maxDepth: 0 });
   const deep = render(6, { spp: 1, maxDepth: 5 });
   assert.ok(meanAbsDiff(shallow, deep) > 1e-3, '关掉递归后画面没变化，说明反射/折射没参与着色');
-
   // 镜面球在画面左侧 1/3：反射/折射会带来额外能量，深的应当更亮
   const mean = (img, from, to) => {
     let sum = 0;
@@ -97,4 +96,14 @@ test('递归深度 0 与 5 的画面必须不同（反射/折射在起作用）'
     return sum / n;
   };
   assert.ok(mean(deep, 0.15, 0.45) > mean(shallow, 0.15, 0.45), '镜面球在 depth=5 时应当更亮');
+});
+
+test('光照实验开关：间接光照 / 硬阴影 / 反射率缩放都必须改变画面', () => {
+  const base = render(6, { spp: 2 });
+  const gi = render(6, { spp: 2, extraFlags: { gi: true } });
+  const hard = render(6, { spp: 2, extraFlags: { hardShadow: true } });
+  const noMirror = render(6, { spp: 2, extraFlags: { reflectScale: 0 } });
+  assert.ok(meanAbsDiff(base, gi) > 1e-3, '打开间接光照后画面没变化');
+  assert.ok(meanAbsDiff(base, hard) > 1e-3, '切到硬阴影后画面没变化');
+  assert.ok(meanAbsDiff(base, noMirror) > 1e-3, '把反射率归零后画面没变化');
 });

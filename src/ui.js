@@ -40,6 +40,10 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
     mirror: byId('mirror'),
     depth: byId('depth'),
     depthOut: byId('depthOut'),
+    reflect: byId('reflect'),
+    reflectOut: byId('reflectOut'),
+    hardShadow: byId('hardShadow'),
+    gi: byId('gi'),
     render: byId('render'),
     cancel: byId('cancel'),
     bar: byId('bar'),
@@ -81,6 +85,10 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
     mirror: 1,
     maxDepth: MAX_DEPTH,
     exposure: 1,
+    // 三个“光照实验”开关：硬阴影 / 间接光照 / 全局反射率缩放
+    hardShadow: false,
+    gi: false,
+    reflectScale: 1,
     live: new Set(),
     playing: false,
     dragging: false,
@@ -156,11 +164,19 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
   }
 
   function effectiveFlags() {
-    if (state.live.size === 0) return flagsForLevel(state.level);
-    const flags = { ...ALL_FLAGS };
-    for (const key of Object.keys(flags)) {
-      flags[key] = [...state.live].some((level) => flagsForLevel(level)[key]);
+    let flags;
+    if (state.live.size === 0) {
+      flags = { ...flagsForLevel(state.level) };
+    } else {
+      flags = { ...ALL_FLAGS };
+      for (const key of Object.keys(ALL_FLAGS)) {
+        flags[key] = [...state.live].some((level) => flagsForLevel(level)[key]);
+      }
     }
+    // 实验开关与档位正交：硬阴影、间接光照、反射率缩放都在这层叠加。
+    flags.hardShadow = state.hardShadow;
+    flags.gi = state.gi;
+    flags.reflectScale = state.reflectScale;
     return flags;
   }
 
@@ -465,6 +481,35 @@ export function mountUI({ scene, camera: initialCamera, renderer }) {
   });
 
   dom.render.addEventListener('click', () => render({ quality: dom.quality.value }));
+
+  // 光照实验：反射率缩放拖动时出预览，松手按当前档位重渲；硬阴影与间接光照是开关，直接重渲。
+  let reflectTimer = 0;
+  dom.reflect.addEventListener('input', () => {
+    state.reflectScale = Number(dom.reflect.value);
+    dom.reflectOut.textContent = `×${state.reflectScale.toFixed(2)}`;
+    if (reflectTimer) clearTimeout(reflectTimer);
+    reflectTimer = setTimeout(() => {
+      reflectTimer = 0;
+      render({ quality: 'preview', transient: true });
+    }, 140);
+  });
+  dom.reflect.addEventListener('change', () => {
+    if (reflectTimer) clearTimeout(reflectTimer);
+    reflectTimer = 0;
+    state.reflectScale = Number(dom.reflect.value);
+    dom.reflectOut.textContent = `×${state.reflectScale.toFixed(2)}`;
+    render({ quality: state.quality });
+  });
+
+  dom.hardShadow.addEventListener('change', () => {
+    state.hardShadow = dom.hardShadow.checked;
+    render({ quality: state.quality });
+  });
+
+  dom.gi.addEventListener('change', () => {
+    state.gi = dom.gi.checked;
+    render({ quality: state.quality });
+  });
 
   dom.cancel.addEventListener('click', () => {
     renderer.abort();

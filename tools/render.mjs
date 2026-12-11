@@ -89,7 +89,11 @@ export function main(argv = process.argv.slice(2)) {
   const level = args.level ?? 6;
   const exposure = args.exposure ?? 1;
   const out = args.out ?? 'preview.png';
-  const flags = level === 0 ? { ...ALL_FLAGS } : flagsForLevel(level);
+  const flags = level === 0 ? { ...ALL_FLAGS } : { ...flagsForLevel(level) };
+  // 与界面上的三个实验开关对应：硬阴影 / 间接光照 / 反射率缩放
+  if (args.hard) flags.hardShadow = true;
+  if (args.gi) flags.gi = true;
+  if (args.reflect !== undefined) flags.reflectScale = args.reflect;
 
   const scene = createScene();
   const camera = createCamera(scene.camera);
